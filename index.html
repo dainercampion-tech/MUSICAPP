@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080b12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Reproductor musical privado PWA conectado a Cloudflare R2 con modo offline, perfiles y gestión de catálogo." />
+  <title>R2 Sound — Música Privada</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Fondo ambiental dinámico derivado de la carátula activa -->
+  <div id="ambientBackdrop" class="ambient-backdrop" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Barra lateral persistente en escritorio -->
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">♪</div>
+        <div>
+          <h1 class="brand-title">R2 Sound</h1>
+          <p class="brand-sub">Catálogo privado</p>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Secciones">
+        <button type="button" class="nav-btn active" data-view="home" id="navHomeDesktop">
+          <span class="nav-icon" aria-hidden="true">⌂</span>
+          <span>Inicio</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="search" id="navSearchDesktop">
+          <span class="nav-icon" aria-hidden="true">⌕</span>
+          <span>Buscar</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="library" id="navLibraryDesktop">
+          <span class="nav-icon" aria-hidden="true">☰</span>
+          <span>Biblioteca</span>
+        </button>
+      </nav>
+
+      <!-- Tarjeta de perfil activo y estado de catálogo -->
+      <div class="sidebar-card">
+        <button type="button" class="profile-pill" id="openProfileModalBtn" title="Cambiar o gestionar perfiles">
+          <span class="avatar-dot" id="activeProfileAvatar">U</span>
+          <span class="profile-meta">
+            <strong id="activeProfileName">Perfil Principal</strong>
+            <small id="activeProfileStats">0 me gusta · 0 playlists</small>
+          </span>
+          <span class="chev" aria-hidden="true">▾</span>
+        </button>
+
+        <div class="toggle-row" title="Reproducir únicamente pistas guardadas en caché local">
+          <div>
+            <span class="toggle-label">Modo Offline</span>
+            <small id="offlineModeHint" class="hint-text">Streaming activado</small>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="offlineModeToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="cache-actions">
+          <button type="button" class="btn btn-soft btn-sm" id="downloadAllBtn">Descargar todo</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="clearCacheBtn">Borrar caché</button>
+        </div>
+        <p id="cacheProgressText" class="cache-status" role="status" aria-live="polite">Caché lista</p>
+      </div>
+
+      <!-- Acciones de catálogo y exportación JSON -->
+      <div class="sidebar-card catalog-card">
+        <div class="catalog-header">
+          <span class="card-kicker">Catálogo</span>
+          <span id="pendingChangesBadge" class="pending-badge hidden">0 cambios</span>
+        </div>
+
+        <div class="catalog-actions-grid">
+          <button type="button" class="btn btn-soft btn-sm" id="addSongBtn">+ Agregar pista</button>
+          <button type="button" class="btn btn-soft btn-sm" id="mergeJsonBtn">Fusionar JSON</button>
+          <input type="file" id="mergeJsonInput" accept="application/json,.json" class="hidden" />
+        </div>
+
+        <button type="button" class="btn btn-accent btn-sm full-width" id="exportJsonBtn">
+          Exportar canciones.json
+        </button>
+
+        <button type="button" class="btn btn-ghost btn-sm full-width" id="pinSettingsBtn">
+          PIN opcional (bloqueo local)
+        </button>
+      </div>
+    </aside>
+
+    <!-- Área principal desplazable -->
+    <main class="main-content" id="mainContent">
+      <!-- Cabecera superior adaptable -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="profile-pill compact-mobile" id="openProfileModalMobileBtn">
+            <span class="avatar-dot" id="activeProfileAvatarMobile">U</span>
+            <span id="activeProfileNameMobile">Perfil</span>
+          </button>
+          <div id="networkBanner" class="network-pill" role="status" aria-live="polite">
+            <span class="status-dot"></span>
+            <span id="networkStatusLabel">En línea</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <span id="pendingChangesBadgeMobile" class="pending-badge hidden mobile-only">0 cambios</span>
+          <button type="button" class="btn btn-soft btn-sm mobile-only" id="offlineQuickBtn" title="Alternar Modo Offline">
+            Offline: <strong id="offlineQuickState">OFF</strong>
+          </button>
+          <button type="button" class="btn btn-accent btn-sm mobile-only" id="exportJsonMobileBtn">
+            Exportar JSON
+          </button>
+        </div>
+      </header>
+
+      <!-- VISTA 1: INICIO -->
+      <section id="view-home" class="view active" aria-label="Inicio">
+        <div class="hero-header">
+          <div>
+            <p class="eyebrow" id="greetingEyebrow">Bienvenido</p>
+            <h2 class="page-title">Tu música al instante</h2>
+          </div>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-soft btn-sm" id="homeDownloadAllBtn">Descargar todo</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="homeAddSongBtn">+ Agregar pista</button>
+          </div>
+        </div>
+
+        <section class="content-block" aria-labelledby="recentTitle">
+          <div class="section-head">
+            <h3 id="recentTitle" class="section-title">Escuchado recientemente</h3>
+            <span id="recentCountLabel" class="muted-count"></span>
+          </div>
+          <div id="recentTracksList" class="track-list"></div>
+        </section>
+
+        <section class="content-block" aria-labelledby="allCatalogTitle">
+          <div class="section-head">
+            <h3 id="allCatalogTitle" class="section-title">Todas las canciones</h3>
+            <span id="catalogCountLabel" class="muted-count"></span>
+          </div>
+          <div id="allTracksList" class="track-list"></div>
+        </section>
+      </section>
+
+      <!-- VISTA 2: BUSCAR -->
+      <section id="view-search" class="view" aria-label="Buscar">
+        <div class="search-header">
+          <h2 class="page-title">Buscar</h2>
+          <div class="search-box-wrap">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              id="searchInput"
+              class="search-input"
+              placeholder="Título, artista o álbum..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="clearSearchBtn" class="icon-btn hidden" aria-label="Limpiar búsqueda">✕</button>
+          </div>
+        </div>
+
+        <div id="searchResultsContainer" class="content-block">
+          <div class="section-head">
+            <h3 id="searchSectionTitle" class="section-title">Resultados</h3>
+            <span id="searchResultCount" class="muted-count"></span>
+          </div>
+          <div id="searchResultsList" class="track-list"></div>
+        </div>
+      </section>
+
+      <!-- VISTA 3: BIBLIOTECA -->
+      <section id="view-library" class="view" aria-label="Biblioteca">
+        <div class="library-header">
+          <h2 class="page-title">Tu Biblioteca</h2>
+          <button type="button" class="btn btn-accent btn-sm" id="createPlaylistBtn">+ Nueva playlist</button>
+        </div>
+
+        <div class="library-tabs" role="tablist" aria-label="Categorías de biblioteca">
+          <button type="button" class="chip-tab active" data-lib-tab="playlists" id="tabPlaylists">Playlists</button>
+          <button type="button" class="chip-tab" data-lib-tab="favorites" id="tabFavorites">Me gusta</button>
+          <button type="button" class="chip-tab" data-lib-tab="artists" id="tabArtists">Artistas</button>
+          <button type="button" class="chip-tab" data-lib-tab="albums" id="tabAlbums">Álbumes</button>
+        </div>
+
+        <div id="libraryContent" class="content-block"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MINI REPRODUCTOR FLOTANTE / ACOPLADO -->
+  <div id="miniPlayer" class="mini-player hidden" role="region" aria-label="Mini reproductor">
+    <button type="button" class="mini-player-main" id="expandPlayerBtn" aria-label="Abrir reproductor a pantalla completa">
+      <div id="miniCoverWrap" class="cover-box cover-sm"></div>
+      <div class="mini-track-info">
+        <div id="miniTitle" class="mini-title">Sin reproducción</div>
+        <div id="miniArtist" class="mini-artist">Selecciona una canción</div>
+      </div>
+    </button>
+
+    <div class="mini-controls">
+      <button type="button" class="icon-btn" id="miniPrevBtn" aria-label="Pista anterior">⏮</button>
+      <button type="button" class="icon-btn play-circle-sm" id="miniPlayPauseBtn" aria-label="Reproducir o pausar">▶</button>
+      <button type="button" class="icon-btn" id="miniNextBtn" aria-label="Siguiente pista">⏭</button>
+    </div>
+
+    <div class="mini-progress-track" aria-hidden="true">
+      <div id="miniProgressFill" class="mini-progress-fill"></div>
+    </div>
+  </div>
+
+  <!-- NAVEGACIÓN INFERIOR FIJA EN MÓVIL -->
+  <nav class="bottom-nav" aria-label="Navegación móvil">
+    <button type="button" class="bottom-nav-btn active" data-view="home" id="navHomeMobile">
+      <span class="nav-icon" aria-hidden="true">⌂</span>
+      <span>Inicio</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-view="search" id="navSearchMobile">
+      <span class="nav-icon" aria-hidden="true">⌕</span>
+      <span>Buscar</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-view="library" id="navLibraryMobile">
+      <span class="nav-icon" aria-hidden="true">☰</span>
+      <span>Biblioteca</span>
+    </button>
+  </nav>
+
+  <!-- REPRODUCTOR A PANTALLA COMPLETA (FULL PLAYER) -->
+  <section id="fullPlayer" class="full-player hidden" aria-label="Reproductor a pantalla completa">
+    <div id="fullPlayerBackdrop" class="full-player-backdrop" aria-hidden="true"></div>
+    <div class="full-player-inner">
+      <header class="full-player-top">
+        <button type="button" class="icon-btn" id="collapsePlayerBtn" aria-label="Minimizar reproductor">⌄</button>
+        <div class="full-player-source">
+          <span class="eyebrow">Reproduciendo ahora</span>
+          <strong id="fullAlbumLabel">Álbum</strong>
+        </div>
+        <button type="button" class="icon-btn" id="fullTrackActionsBtn" aria-label="Opciones de la canción">⋮</button>
+      </header>
+
+      <div class="full-cover-wrap">
+        <div id="fullCoverBox" class="cover-box cover-lg"></div>
+      </div>
+
+      <div class="full-meta-row">
+        <div class="full-titles">
+          <h2 id="fullTitle" class="full-title">Título de la canción</h2>
+          <p id="fullArtist" class="full-artist">Artista</p>
+          <p id="fullPlaybackHint" class="playback-substatus"></p>
+        </div>
+        <div class="full-quick-actions">
+          <button type="button" class="icon-btn" id="fullFavBtn" aria-label="Marcar como me gusta">♡</button>
+          <button type="button" class="icon-btn" id="fullAddPlaylistBtn" aria-label="Añadir a playlist">+</button>
+          <button type="button" class="icon-btn" id="fullDownloadBtn" aria-label="Descargar canción offline">⬇</button>
+        </div>
+      </div>
+
+      <!-- Barra de progreso táctil fina -->
+      <div class="seek-section">
+        <input
+          type="range"
+          id="seekSlider"
+          class="seek-slider"
+          min="0"
+          max="100"
+          step="0.1"
+          value="0"
+          aria-label="Posición de reproducción"
+        />
+        <div class="time-row">
+          <span id="currentTimeLabel">0:00</span>
+          <span id="durationTimeLabel">0:00</span>
+        </div>
+      </div>
+
+      <!-- Controles principales cómodos para el pulgar -->
+      <div class="main-transport">
+        <button type="button" class="icon-btn transport-secondary" id="shuffleBtn" aria-label="Modo aleatorio" title="Aleatorio">
+          ⇄
+        </button>
+        <button type="button" class="icon-btn transport-step" id="fullPrevBtn" aria-label="Anterior">
+          ⏮
+        </button>
+        <button type="button" class="play-circle-lg" id="fullPlayPauseBtn" aria-label="Reproducir o pausar">
+          ▶
+        </button>
+        <button type="button" class="icon-btn transport-step" id="fullNextBtn" aria-label="Siguiente">
+          ⏭
+        </button>
+        <button type="button" class="icon-btn transport-secondary" id="repeatBtn" aria-label="Modo repetir" title="Repetir">
+          ↻
+        </button>
+      </div>
+
+      <!-- Cola de reproducción integrada en el Full Player -->
+      <section class="queue-panel" aria-labelledby="queueHeading">
+        <div class="queue-header">
+          <h3 id="queueHeading" class="section-title">Cola de reproducción</h3>
+          <span id="queueCountLabel" class="muted-count">0 pistas</span>
+        </div>
+        <ul id="queueList" class="queue-list"></ul>
+      </section>
+    </div>
+  </section>
+
+  <!-- MENÚ CONTEXTUAL / ACCIONES DE CANCIÓN -->
+  <div id="trackActionSheet" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="actionSheetTitle">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div>
+          <h3 id="actionSheetTitle" class="sheet-title">Opciones de canción</h3>
+          <p id="actionSheetSubtitle" class="sheet-sub"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="trackActionSheet" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="sheet-actions" id="trackActionButtons"></div>
+    </div>
+  </div>
+
+  <!-- MODAL GENÉRICO PARA FORMULARIOS / PERFILES / PLAYLISTS / PIN -->
+  <div id="appModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="appModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="appModalTitle" class="modal-title">Modal</h3>
+        <button type="button" class="icon-btn" data-close-modal="appModal" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="appModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICACIONES -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Instancia única de audio con preload="none" para ahorrar datos -->
+  <audio id="audioEngine" preload="none" crossorigin="anonymous"></audio>
+
+  <script src="app.js"></script>
+</body>
+</html>
