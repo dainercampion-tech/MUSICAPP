@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="R2 Music" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Reproductor privado PWA de streaming de audio y modo offline respaldado en Cloudflare R2." />
+
+  <title>R2 Music — Streaming Privado</title>
+
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Resplandor ambiental dinámico detrás de toda la app -->
+  <div id="ambient-glow" class="ambient-glow" aria-hidden="true"></div>
+  <div id="ambient-glow-secondary" class="ambient-glow ambient-glow--secondary" aria-hidden="true"></div>
+
+  <!-- Contenedor principal adaptativo (Escritorio + Móvil) -->
+  <div id="app-shell" class="app-shell">
+    <!-- Barra lateral persistente en escritorio -->
+    <aside id="sidebar" class="sidebar" aria-label="Navegación principal">
+      <div class="sidebar-brand">
+        <div class="brand-badge">
+          <img src="./icon-192.png" alt="R2 Music" class="brand-logo" onerror="this.style.display='none'" />
+          <div>
+            <span class="brand-title">R2 Music</span>
+            <span class="brand-sub">Cloudflare R2 PWA</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-btn is-active" data-view="home" aria-label="Inicio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" />
+          </svg>
+          <span>Inicio</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="search" aria-label="Buscar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+          <span>Buscar</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="library" aria-label="Biblioteca">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 19V5M9 19V5M14 19l5-14" />
+          </svg>
+          <span>Biblioteca</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-header">
+          <span>Playlists del perfil</span>
+          <button type="button" id="btn-sidebar-new-playlist" class="icon-btn-xs" title="Nueva playlist" aria-label="Nueva playlist">+</button>
+        </div>
+        <ul id="sidebar-playlists-list" class="sidebar-playlist-list"></ul>
+      </div>
+
+      <div class="sidebar-footer">
+        <button type="button" id="btn-sidebar-profile" class="profile-pill" aria-label="Perfil y gestión">
+          <span id="sidebar-profile-avatar" class="profile-avatar-mini">DG</span>
+          <div class="profile-pill-info">
+            <strong id="sidebar-profile-name">Perfil Principal</strong>
+            <small id="sidebar-changes-badge" class="changes-indicator">Sin cambios pendientes</small>
+          </div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Área de contenido desplazable -->
+    <main id="main-content" class="main-content" tabindex="-1">
+      <!-- Barra superior compacta -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-profile-switcher" class="profile-chip" aria-label="Cambiar perfil de usuario">
+            <span id="topbar-profile-avatar" class="profile-avatar-mini">DG</span>
+            <span id="topbar-profile-name" class="profile-chip-name">Perfil Principal</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          <span id="network-status-pill" class="status-pill" title="Estado de red y caché">Online</span>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" id="btn-open-studio" class="btn-ghost-sm" title="Catálogo, portadas, R2 y respaldo">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 3v18M3 12h18" />
+            </svg>
+            <span>Gestión</span>
+            <span id="topbar-changes-count" class="count-dot is-hidden">0</span>
+          </button>
+
+          <label class="offline-switch" title="Reproducir únicamente pistas descargadas sin gastar datos">
+            <input type="checkbox" id="offline-mode-toggle" />
+            <span class="offline-switch-track"></span>
+            <span class="offline-switch-label">Modo Offline</span>
+          </label>
+        </div>
+      </header>
+
+      <!-- Barra de progreso de descarga masiva -->
+      <section id="bulk-download-banner" class="bulk-banner is-hidden" aria-live="polite">
+        <div class="bulk-banner-top">
+          <span id="bulk-download-text">Descargadas 0 de 0</span>
+          <button type="button" id="btn-cancel-bulk-download" class="btn-text-xs">Cancelar</button>
+        </div>
+        <div class="bulk-progress-bar">
+          <div id="bulk-progress-fill" class="bulk-progress-fill" style="width: 0%;"></div>
+        </div>
+      </section>
+
+      <!-- VISTA 1: INICIO -->
+      <section id="view-home" class="view-section is-active" aria-label="Inicio">
+        <div class="hero-bar">
+          <div>
+            <p class="eyebrow">CATÁLOGO PRIVADO · CLOUDFLARE R2</p>
+            <h1 class="page-title">Tu música</h1>
+          </div>
+          <div class="hero-actions">
+            <button type="button" id="btn-play-all-home" class="btn-pastel">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path d="M8 5.5v13l11-6.5-11-6.5z" />
+              </svg>
+              <span>Reproducir</span>
+            </button>
+            <button type="button" id="btn-shuffle-home" class="btn-secondary">Aleatorio</button>
+            <button type="button" id="btn-download-all" class="btn-secondary">Descargar todo</button>
+            <button type="button" id="btn-clear-cache" class="btn-ghost-sm" title="Liberar espacio de audio y portadas en caché">Borrar caché</button>
+          </div>
+        </div>
+
+        <!-- Accesos rápidos recientes / favoritos / offline -->
+        <section class="content-block">
+          <div class="section-heading-row">
+            <h2>Escuchado recientemente</h2>
+            <span id="catalog-stats-label" class="muted-meta">0 pistas</span>
+          </div>
+          <div id="recent-tracks-grid" class="quick-grid"></div>
+        </section>
+
+        <!-- Artistas destacados -->
+        <section class="content-block">
+          <div class="section-heading-row">
+            <h2>Artistas</h2>
+            <span class="muted-meta">Toca un artista para ver todas sus pistas</span>
+          </div>
+          <div id="home-artists-row" class="horizontal-cards-row"></div>
+        </section>
+
+        <!-- Álbumes destacados -->
+        <section class="content-block">
+          <div class="section-heading-row">
+            <h2>Álbumes</h2>
+          </div>
+          <div id="home-albums-row" class="horizontal-cards-row"></div>
+        </section>
+
+        <!-- Todas las canciones -->
+        <section class="content-block">
+          <div class="section-heading-row">
+            <h2>Todas las canciones</h2>
+            <button type="button" id="btn-export-catalog-home" class="btn-ghost-sm is-hidden">Exportar canciones.json</button>
+          </div>
+          <div id="home-all-tracks-list" class="track-list"></div>
+        </section>
+      </section>
+
+      <!-- VISTA 2: BUSCAR -->
+      <section id="view-search" class="view-section" aria-label="Buscar">
+        <div class="search-header">
+          <h1 class="page-title">Buscar</h1>
+          <div class="search-input-wrap">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              id="search-input"
+              class="search-input"
+              placeholder="Título, artista o álbum..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="btn-clear-search" class="icon-btn-sm is-hidden" aria-label="Limpiar búsqueda">×</button>
+          </div>
+          <div id="search-filter-chips" class="filter-chips" role="group" aria-label="Filtros de búsqueda">
+            <button type="button" class="chip is-active" data-filter="all">Todo</button>
+            <button type="button" class="chip" data-filter="tracks">Canciones</button>
+            <button type="button" class="chip" data-filter="artists">Artistas</button>
+            <button type="button" class="chip" data-filter="albums">Álbumes</button>
+            <button type="button" class="chip" data-filter="offline">Solo offline</button>
+          </div>
+        </div>
+
+        <div id="search-results-container" class="search-results"></div>
+      </section>
+
+      <!-- VISTA 3: BIBLIOTECA -->
+      <section id="view-library" class="view-section" aria-label="Biblioteca">
+        <div class="hero-bar">
+          <div>
+            <p class="eyebrow" id="library-profile-eyebrow">PERFIL ACTIVO</p>
+            <h1 class="page-title">Biblioteca</h1>
+          </div>
+          <div class="hero-actions">
+            <button type="button" id="btn-create-playlist" class="btn-pastel">+ Nueva playlist</button>
+            <button type="button" id="btn-open-profiles-modal" class="btn-secondary">Perfiles</button>
+            <button type="button" id="btn-open-backup-modal" class="btn-secondary">Respaldo JSON</button>
+          </div>
+        </div>
+
+        <div class="library-tabs" role="tablist">
+          <button type="button" class="tab-btn is-active" data-lib-tab="playlists">Playlists</button>
+          <button type="button" class="tab-btn" data-lib-tab="favorites">Me gusta</button>
+          <button type="button" class="tab-btn" data-lib-tab="artists">Artistas</button>
+          <button type="button" class="tab-btn" data-lib-tab="albums">Álbumes</button>
+          <button type="button" class="tab-btn" data-lib-tab="history">Historial</button>
+        </div>
+
+        <div id="library-tab-content" class="library-content"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MINI REPRODUCTOR FLOTANTE / ACOPLADO -->
+  <div id="mini-player" class="mini-player is-hidden" role="region" aria-label="Mini reproductor">
+    <div id="mini-player-progress-bar" class="mini-progress-track">
+      <div id="mini-player-progress-fill" class="mini-progress-fill" style="width: 0%;"></div>
+    </div>
+    <div class="mini-player-inner">
+      <button type="button" id="mini-player-expand" class="mini-track-info" aria-label="Abrir reproductor completo">
+        <div id="mini-cover-box" class="cover-box cover-box--sm"></div>
+        <div class="mini-text">
+          <span id="mini-title" class="mini-title">Sin reproducción</span>
+          <span id="mini-artist" class="mini-artist">Selecciona una canción</span>
+        </div>
+      </button>
+
+      <div class="mini-controls">
+        <button type="button" id="mini-btn-like" class="icon-btn" aria-label="Me gusta">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 21s-7-4.5-9.3-9C.8 8.2 3.2 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.8 0 6.2 3.7 4.3 7.5-2.3 4.5-9.3 9-9.3 9z" />
+          </svg>
+        </button>
+        <button type="button" id="mini-btn-play" class="mini-play-btn" aria-label="Reproducir o pausar">
+          <svg id="mini-play-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+            <path d="M8 5.5v13l11-6.5-11-6.5z" />
+          </svg>
+        </button>
+        <button type="button" id="mini-btn-next" class="icon-btn" aria-label="Siguiente canción">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+            <path d="M6 6l9.5 6L6 18V6zm10 0h2v12h-2V6z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NAVEGACIÓN INFERIOR FIJA EN MÓVIL -->
+  <nav id="bottom-nav" class="bottom-nav" aria-label="Navegación móvil">
+    <button type="button" class="bottom-nav-btn is-active" data-view="home" aria-label="Inicio">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" />
+      </svg>
+      <span>Inicio</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-view="search" aria-label="Buscar">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3.5-3.5" />
+      </svg>
+      <span>Buscar</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-view="library" aria-label="Biblioteca">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 19V5M9 19V5M14 19l5-14" />
+      </svg>
+      <span>Biblioteca</span>
+    </button>
+  </nav>
+
+  <!-- REPRODUCTOR COMPLETO (FULL PLAYER) -->
+  <section id="full-player" class="full-player is-hidden" role="dialog" aria-modal="true" aria-label="Reproductor en pantalla completa">
+    <div id="fp-ambient-layer" class="fp-ambient-layer" aria-hidden="true"></div>
+    <div class="full-player-scroll">
+      <header class="fp-header">
+        <button type="button" id="fp-btn-minimize" class="circle-btn" aria-label="Minimizar reproductor">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+        <div class="fp-context">
+          <span class="fp-context-eyebrow">REPRODUCIENDO DESDE</span>
+          <strong id="fp-context-label" class="fp-context-value">Catálogo Principal</strong>
+        </div>
+        <button type="button" id="fp-btn-options" class="circle-btn" aria-label="Opciones de la canción">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="fp-artwork-wrap">
+        <div id="fp-cover-box" class="cover-box cover-box--hero"></div>
+      </div>
+
+      <div class="fp-meta-row">
+        <div class="fp-titles">
+          <h2 id="fp-title" class="fp-title">Título de la canción</h2>
+          <p id="fp-artist" class="fp-artist">Artista</p>
+          <p id="fp-album" class="fp-album">Álbum</p>
+        </div>
+        <button type="button" id="fp-btn-like" class="like-btn-lg" aria-label="Marcar como favorita">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 21s-7-4.5-9.3-9C.8 8.2 3.2 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.8 0 6.2 3.7 4.3 7.5-2.3 4.5-9.3 9-9.3 9z" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="fp-progress-block">
+        <div id="fp-progress-track" class="fp-progress-track" role="slider" tabindex="0" aria-label="Progreso de reproducción" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="fp-progress-fill" class="fp-progress-fill" style="width: 0%;"></div>
+          <div id="fp-progress-thumb" class="fp-progress-thumb" style="left: 0%;"></div>
+        </div>
+        <div class="fp-time-row">
+          <span id="fp-current-time">0:00</span>
+          <span id="fp-duration-time">0:00</span>
+        </div>
+      </div>
+
+      <div class="fp-controls-row">
+        <button type="button" id="fp-btn-shuffle" class="transport-btn" aria-label="Modo aleatorio">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+          </svg>
+        </button>
+        <button type="button" id="fp-btn-prev" class="transport-btn" aria-label="Canción anterior">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
+            <path d="M18 6L8.5 12 18 18V6zM6 6h2v12H6V6z" />
+          </svg>
+        </button>
+        <button type="button" id="fp-btn-play" class="fp-play-main" aria-label="Reproducir o pausar">
+          <svg id="fp-play-icon" viewBox="0 0 24 24" width="32" height="32" fill="currentColor">
+            <path d="M8 5.5v13l11-6.5-11-6.5z" />
+          </svg>
+        </button>
+        <button type="button" id="fp-btn-next" class="transport-btn" aria-label="Siguiente canción">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
+            <path d="M6 6l9.5 6L6 18V6zm10 0h2v12h-2V6z" />
+          </svg>
+        </button>
+        <button type="button" id="fp-btn-repeat" class="transport-btn" aria-label="Repetir">
+          <svg id="fp-repeat-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
+          <span id="fp-repeat-one-badge" class="repeat-one-badge is-hidden">1</span>
+        </button>
+      </div>
+
+      <!-- Cola de reproducción integrada en Full Player -->
+      <section class="fp-queue-card" aria-label="Cola de reproducción">
+        <div class="fp-queue-header">
+          <div>
+            <h3>Cola de reproducción</h3>
+            <span id="fp-queue-count" class="muted-meta">0 pistas</span>
+          </div>
+          <button type="button" id="fp-btn-clear-queue" class="btn-text-xs">Limpiar cola</button>
+        </div>
+        <ul id="fp-queue-list" class="fp-queue-list"></ul>
+      </section>
+    </div>
+  </section>
+
+  <!-- MODAL GENÉRICO PARA ACCIONES, EDICIÓN, PERFILES, GESTIÓN Y RESPALDO -->
+  <div id="modal-backdrop" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Modal</h2>
+        <button type="button" id="modal-close-btn" class="circle-btn circle-btn--sm" aria-label="Cerrar ventana">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- TOAST ÚNICO (reemplaza el mensaje anterior, nunca se apila) -->
+  <div id="toast-banner" class="toast-banner is-hidden" role="status" aria-live="polite"></div>
+
+  <!-- INPUTS DE ARCHIVO OCULTOS PARA IMPORTACIONES JSON -->
+  <input type="file" id="file-import-covers" accept=".json,application/json" class="sr-only" />
+  <input type="file" id="file-import-merge" accept=".json,application/json" class="sr-only" />
+  <input type="file" id="file-import-backup" accept=".json,application/json" class="sr-only" />
+
+  <script src="app.js"></script>
+</body>
+</html>
